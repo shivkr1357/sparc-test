@@ -1,0 +1,801 @@
+openapi: 3.0.0
+info:
+  title: SparcTheWorld Property Management API
+  version: 1.0.0
+  description: REST API for property management with ownership credits ledger system
+
+servers:
+  - url: http://localhost:4000
+    description: Local development server
+
+# Global security - applies to all endpoints unless overridden
+# Supports both JWT token (bearerAuth) and header-based (headerAuth)
+security:
+  - bearerAuth: []
+  - headerAuth: []
+
+tags:
+  - name: Authentication
+    description: User authentication endpoints (signup, login)
+  - name: Properties
+    description: Property management endpoints
+  - name: Units
+    description: Unit management endpoints
+  - name: Tenants
+    description: Tenant profile endpoints
+  - name: Credits
+    description: Ownership credits ledger endpoints
+  - name: Valuation
+    description: Property valuation endpoints
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        🔐 JWT Token Authentication (Recommended)
+
+        After logging in via POST /auth/login, you'll receive a JWT token.
+        Include it in the Authorization header: Authorization: Bearer <token>
+
+        The token automatically provides: userId, orgId, and role.
+        No need to manually add x-user-id, x-org-id, or x-role headers!
+    headerAuth:
+      type: apiKey
+      in: header
+      name: x-user-id
+      description: |
+        🔐 Header-Based Authentication (Alternative)
+
+        Enter your credentials in this format: userId|orgId|role
+
+        Examples:
+        - Tenant: user-tenant-001|org-001|tenant
+        - Landlord: landlord-001|org-001|landlord
+        - Admin: admin-001|org-001|admin
+
+        The system will automatically split this into three headers:
+        - x-user-id: Your user identifier
+        - x-org-id: Your organization identifier  
+        - x-role: Your role (tenant, landlord, or admin)
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+        details:
+          type: object
+
+    Property:
+      type: object
+      properties:
+        _id:
+          type: string
+        address:
+          type: object
+          properties:
+            street:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            zipCode:
+              type: string
+        orgId:
+          type: string
+        nickname:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Unit:
+      type: object
+      properties:
+        _id:
+          type: string
+        propertyId:
+          type: string
+        unitNumber:
+          type: string
+        rent:
+          type: number
+        orgId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    TenantProfile:
+      type: object
+      properties:
+        _id:
+          type: string
+        unitId:
+          type: string
+        orgId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        userId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    CreditTransaction:
+      type: object
+      properties:
+        _id:
+          type: string
+        orgId:
+          type: string
+        tenantId:
+          type: string
+        unitId:
+          type: string
+        type:
+          type: string
+          enum: [EARN, ADJUST, REDEEM]
+        amount:
+          type: number
+        memo:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    Balance:
+      type: object
+      properties:
+        tenantId:
+          type: string
+        balance:
+          type: number
+
+paths:
+  /health:
+    get:
+      summary: Health check endpoint
+      security: [] # No authentication required
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                  timestamp:
+                    type: string
+
+  /auth/signup:
+    post:
+      tags: [Authentication]
+      summary: Register a new user
+      security: [] # Public endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - name
+                - orgId
+                - role
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 6
+                name:
+                  type: string
+                orgId:
+                  type: string
+                role:
+                  type: string
+                  enum: [tenant, landlord, admin]
+      responses:
+        "201":
+          description: User created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        type: object
+                        properties:
+                          userId:
+                            type: string
+                          email:
+                            type: string
+                          name:
+                            type: string
+                          orgId:
+                            type: string
+                          role:
+                            type: string
+                      token:
+                        type: string
+        "409":
+          description: User already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Login and get authentication token
+      security: [] # Public endpoint
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+      responses:
+        "200":
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      user:
+                        type: object
+                        properties:
+                          userId:
+                            type: string
+                          email:
+                            type: string
+                          name:
+                            type: string
+                          orgId:
+                            type: string
+                          role:
+                            type: string
+                      token:
+                        type: string
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user information
+      security:
+        - bearerAuth: []
+        - headerAuth: []
+      responses:
+        "200":
+          description: Current user information
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      userId:
+                        type: string
+                      email:
+                        type: string
+                      name:
+                        type: string
+                      orgId:
+                        type: string
+                      role:
+                        type: string
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /properties:
+    post:
+      tags: [Properties]
+      summary: Create a new property
+      security:
+        - headerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - address
+              properties:
+                address:
+                  type: object
+                  required:
+                    - street
+                    - city
+                    - state
+                    - zipCode
+                  properties:
+                    street:
+                      type: string
+                    city:
+                      type: string
+                    state:
+                      type: string
+                      minLength: 2
+                      maxLength: 2
+                    zipCode:
+                      type: string
+                nickname:
+                  type: string
+      responses:
+        "201":
+          description: Property created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Property"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    get:
+      tags: [Properties]
+      summary: List properties with pagination and filters
+      security:
+        - headerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+        - name: city
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of properties
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Property"
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      total:
+                        type: integer
+                      pages:
+                        type: integer
+
+  /properties/{id}:
+    get:
+      tags: [Properties]
+      summary: Get property by ID
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Property details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Property"
+        "404":
+          description: Property not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /properties/{id}/units:
+    post:
+      tags: [Units]
+      summary: Create a unit for a property
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - unitNumber
+                - rent
+              properties:
+                unitNumber:
+                  type: string
+                rent:
+                  type: number
+                  minimum: 0
+      responses:
+        "201":
+          description: Unit created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Unit"
+        "404":
+          description: Property not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    get:
+      tags: [Units]
+      summary: Get units for a property
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of units
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Unit"
+
+  /properties/{propertyId}/units/{id}/tenants:
+    post:
+      tags: [Tenants]
+      summary: Create a tenant for a unit
+      security:
+        - headerAuth: []
+      parameters:
+        - name: propertyId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - email
+                - userId
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                userId:
+                  type: string
+      responses:
+        "201":
+          description: Tenant created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TenantProfile"
+        "409":
+          description: Tenant profile already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tenants/me:
+    get:
+      tags: [Tenants]
+      summary: Get own tenant profile
+      security:
+        - headerAuth: []
+      responses:
+        "200":
+          description: Tenant profile
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/TenantProfile"
+        "404":
+          description: Tenant profile not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tenants/{id}/credits/earn:
+    post:
+      tags: [Credits]
+      summary: Earn credits for a tenant
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+              properties:
+                amount:
+                  type: number
+                  minimum: 0
+                memo:
+                  type: string
+      responses:
+        "201":
+          description: Credit transaction created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CreditTransaction"
+
+  /tenants/{id}/credits/redeem:
+    post:
+      tags: [Credits]
+      summary: Redeem credits for a tenant
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+              properties:
+                amount:
+                  type: number
+                  minimum: 0
+                memo:
+                  type: string
+      responses:
+        "201":
+          description: Redemption transaction created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/CreditTransaction"
+        "400":
+          description: Insufficient balance
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /tenants/{id}/credits/ledger:
+    get:
+      tags: [Credits]
+      summary: Get credit ledger for a tenant
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 10
+      responses:
+        "200":
+          description: Ledger transactions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/CreditTransaction"
+                  pagination:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                      total:
+                        type: integer
+                      pages:
+                        type: integer
+
+  /tenants/{id}/credits/balance:
+    get:
+      tags: [Credits]
+      summary: Get computed balance for a tenant
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current balance
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: "#/components/schemas/Balance"
+
+  /properties/{id}/valuation/snapshot:
+    post:
+      tags: [Valuation]
+      summary: Enqueue valuation snapshot job
+      security:
+        - headerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: Job enqueued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      propertyId:
+                        type: string
